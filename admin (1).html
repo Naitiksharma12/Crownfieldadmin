@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>CrownField Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600&family=Oswald:wght@600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#120f0b;color:#f4ece2;font:400 1rem/1.5 Montserrat,sans-serif;padding:1.5rem 1rem 4rem}
+main{max-width:900px;margin:0 auto}
+h1{font:600 3rem/1.1 Oswald,sans-serif;margin-bottom:1.5rem}
+input,select,button{font:inherit;color:inherit;background:#0c0a07;border:1px solid #5a5248;padding:.7rem .9rem;min-height:46px}
+button{cursor:pointer}button:hover,button.on{background:#f4ece2;color:#120f0b}
+.bar{display:flex;flex-wrap:wrap;gap:.6rem;margin-bottom:1.5rem}
+article{border-top:1px solid #3a342c;padding:1.2rem 0;overflow-wrap:anywhere}
+article p{white-space:pre-wrap;color:#b9a993;margin:.3rem 0}
+a{color:#d9b892;margin-right:1rem}
+label{display:block;margin-bottom:1rem;color:#b9a993}label input{display:block;width:100%;color:#f4ece2}
+#msg{color:#d9b892;margin:1rem 0;min-height:1.5em}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>CROWNFIELD ADMIN</h1>
+<form id="login" class="bar"><input id="pw" type="password" placeholder="Password" aria-label="Password" required><button>Log in</button></form>
+<div id="app" hidden>
+ <div class="bar">
+  <button data-tab="Enquiries">Enquiries</button><button data-tab="Payments">Payments</button><button data-tab="settings">Settings</button>
+  <button id="refresh">Refresh</button><button id="logout">Log out</button>
+ </div>
+ <input id="find" type="search" placeholder="Search name, phone, service" aria-label="Search" style="width:100%">
+ <div id="list"></div>
+ <form id="settings" hidden>
+  <label>WhatsApp (with country code, digits only)<input name="whatsapp" pattern="[0-9]*"></label>
+  <label>Instagram username (without @)<input name="instagram"></label>
+  <label>Gmail<input name="email" type="email"></label>
+  <label>UPI ID<input name="upiId"></label>
+  <label>Card payment link (optional)<input name="paymentLink" type="url"></label>
+  <button>Save settings</button>
+ </form>
+</div>
+<p id="msg" role="status"></p>
+<p><a href="crownfield-technologies.html">View website</a></p>
+</main>
+<script>
+const API_URL = "https://script.google.com/macros/s/AKfycbwLSFZt7yM7vl6Hibu5eJZDhbLLD7c6hfwAfjmy63hBzr_9Le-ds_h_nwwK5nq6AthxWA/exec";   // paste your Apps Script web app URL here
+const $ = id => document.getElementById(id);
+const STATUS = { Enquiries: ["New", "Contacted", "Closed"], Payments: ["Not verified", "Verified", "Not received"] };
+let password = "", data, tab = "Enquiries";
+const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+
+async function call(body) {
+  if (!API_URL) return void ($("msg").textContent = "Add your web app URL to admin.html first.");
+  $("msg").textContent = "Loading...";
+  try {
+    const r = await (await fetch(API_URL, { method: "POST", body: JSON.stringify({ ...body, password }) })).json();
+    if (!r.ok) throw new Error(r.error);
+    data = r; $("msg").textContent = ""; $("app").hidden = false; $("login").hidden = true;
+    KEYS().forEach(i => i.value = r.settings[i.name] || "");
+    draw();
+    return true;
+  } catch (e) { $("msg").textContent = e.message; }
+}
+const KEYS = () => [...$("settings").querySelectorAll("input")];
+function draw() {
+  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  const isSet = tab === "settings";
+  $("settings").hidden = !isSet; $("find").hidden = isSet; $("list").replaceChildren();
+  if (isSet) return;
+  const q = $("find").value.toLowerCase();
+  const items = data[tab].filter(x => Object.values(x).join(" ").toLowerCase().includes(q));
+  if (!items.length) $("list").append(el("article", "Nothing here yet."));
+  items.forEach(x => {
+    const a = document.createElement("article");
+    a.append(el("h3", x.name), el("p", new Date(x.date).toLocaleString("en-IN")),
+      el("p", tab === "Enquiries" ? `${x.service} | ${x.budget}\n${x.phone} | ${x.email}\n${x.project}` : `₹${x.amount} for ${x.note}\n${x.phone}`));
+    let n = String(x.phone).replace(/\D/g, ""); if (n.length === 10) n = "91" + n;
+    const wa = el("a", "WhatsApp"); wa.href = "https://wa.me/" + n; wa.target = "_blank"; wa.rel = "noopener"; a.append(wa);
+    if (x.email) { const m = el("a", "Email"); m.href = "mailto:" + encodeURIComponent(x.email); a.append(m); }
+    const s = document.createElement("select"); s.setAttribute("aria-label", "Status");
+    STATUS[tab].forEach(v => s.add(new Option(v, v, false, v === x.status)));
+    s.onchange = () => call({ action: "status", sheet: tab, id: x.id, status: s.value });
+    a.append(s); $("list").append(a);
+  });
+}
+$("login").onsubmit = e => { e.preventDefault(); password = $("pw").value; call({ action: "list" }); };
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
+$("find").oninput = draw;
+$("refresh").onclick = () => call({ action: "list" });
+$("logout").onclick = () => location.reload();
+$("settings").onsubmit = async e => {
+  e.preventDefault();
+  if (await call({ action: "settings", settings: Object.fromEntries(new FormData(e.target)) })) $("msg").textContent = "Saved. The website now uses these details.";
+};
+</script></body></html>
